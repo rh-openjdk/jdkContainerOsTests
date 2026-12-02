@@ -760,7 +760,11 @@ function s2iHsPerfDataBuild() {
   pushd $d
     DF=s2iDockerFile
     $s2iBin build --pull-policy never --as-dockerfile $DF --context-dir=$CONTEXTDIR -r=${rev} \
+                   -e "MAVEN_SETTINGS_XML=/tmp/src/maven_mirror.xml" \
                    --assemble-user 185 --loglevel 1 --image-scripts-url $(getImageScriptsUrl) "$APP_SRC" "$BASEIMG" "$OUTIMG"
+    # copy the maven mirror settings file next to the sources, so the assemble step does not
+    # hit maven central directly and get rate limited (HTTP 429). See s2iLocal for the same trick.
+    cp $LIBCQA_SCRIPT_DIR/maven_mirror.xml upload/src
     $PD_PROVIDER build -t $OUTIMG -f $DF
   popd
   rm -rf $d
