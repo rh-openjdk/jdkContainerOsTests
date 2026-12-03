@@ -484,15 +484,24 @@ function getOldJavaVersionLog() {
   getOldLog 018_javaVersion.sh
 }
 
+# The openjdk rpms dropped the parallel installability of a single major version
+# (fedora dist-git commit 460bd215 "Removed parallel installs support"). Since then
+# the jdk lives in the plain /usr/lib/jvm/java-NN-openjdk directory instead of the
+# NVRA suffixed /usr/lib/jvm/java-NN-openjdk-NN.a.b.c-r.elX.arch one, and the
+# jre-NN-openjdk-<NVRA> -> java-NN-openjdk-<NVRA> compat symlink is gone with it.
+# It landed in rhel10 for every jdk, and in rhel9 (and older) from jdk25 on.
+function hasNoParallelInstallability() {
+  [ "0$OTOOL_JDK_VERSION" -ge "25" -o "0$OTOOL_BUILD_OS_VERSION" -ge "10" ]
+}
+
 function onlyOneJdk() {
   cat $(getOldLsLog) | cleanBashOutputs | grep java
   cat $(getOldLsLog) | cleanBashOutputs | grep jre
   javas=$(cat $(getOldLsLog) | cleanBashOutputs | grep java |wc -l)
   jres=$(cat $(getOldLsLog) | cleanBashOutputs | grep jre  |wc -l)
   #branch for jre vs jdk
-  # in JDK25+ parallel instalability feature was removed, resulting in less links
   echo "otool jresdk settings is: $OTOOL_jresdk"
-  if [ "0$OTOOL_JDK_VERSION" -ge "25" -o "0$OTOOL_BUILD_OS_VERSION" -ge "10" ] ; then
+  if hasNoParallelInstallability ; then
     if [ "$OTOOL_jresdk" == "jre"  ] ; then
       test $javas -ge 1 -a $javas -le 1
       test $jres  -ge 4 -a $jres  -le 4
@@ -515,15 +524,19 @@ function onlyOneJdk() {
 }
 
 function allExeptOneAreLinks() {
-  cat $(getOldLsLLog) | cleanBashOutputs| grep java | grep -e "->"
-  cat $(getOldLsLLog) | cleanBashOutputs| grep  jre | grep -e "->"
-  javasLinks=$(cat $(getOldLsLLog) | cleanBashOutputs| grep java | grep -e "->" | wc -l)
-  jresLinks=$(cat $(getOldLsLLog) | cleanBashOutputs| grep  jre | grep -e "->" | wc -l)
-  # in JDK25+ parallel instalability feature was removed, resulting in less links
+  # having no match is a valid outcome here, see the jre branch below, so the
+  # listings must not abort the test via set -e/pipefail before the counts are known
+  cat $(getOldLsLLog) | cleanBashOutputs| grep java | grep -e "->" || echo "no java link is ok on some setups"
+  cat $(getOldLsLLog) | cleanBashOutputs| grep  jre | grep -e "->" || echo "no jre link is ok on some setups"
+  javasLinks=$(cat $(getOldLsLLog) | cleanBashOutputs| grep java | grep -e "->" | wc -l || true)
+  jresLinks=$(cat $(getOldLsLLog) | cleanBashOutputs| grep  jre | grep -e "->" | wc -l || true)
   echo "otool jresdk settings is: $OTOOL_jresdk"
-  if [ "0$OTOOL_JDK_VERSION" -ge "25" ] ; then
+  if hasNoParallelInstallability ; then
     if [ "$OTOOL_jresdk" == "jre"  ] ; then
-      test $javasLinks -ge 1 -a $javasLinks -le 1
+      # the single java* entry is the java-NN-openjdk directory itself, and it is not a link.
+      # The link which used to be counted here was jre-NN-openjdk-<NVRA> -> java-NN-openjdk-<NVRA>,
+      # matched only through "java" in its target, and it no longer exists
+      test $javasLinks -ge 0 -a $javasLinks -le 0
       test $jresLinks  -ge 4 -a $jresLinks  -le 4
     else # JDK
       test $javasLinks -ge 3 -a $javasLinks -le 3
